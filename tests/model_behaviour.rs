@@ -150,10 +150,15 @@ fn sharp_spine_carries_one_combined_stream_per_rack() {
 fn rail_optimized_keeps_same_slot_traffic_off_the_spine() {
     let hier_rail = simulate(&base(), &with(&[Fix::Hierarchical, Fix::RailOptimized]));
     assert_eq!(hier_rail.spine_bytes, 0.0);
-    let flat = simulate(&base(), &Fixes::default());
-    let flat_rail = simulate(&base(), &with(&[Fix::RailOptimized]));
-    assert!(flat_rail.spine_bytes < flat.spine_bytes / 2.0);
-    assert!(flat_rail.step_s < flat.step_s);
+    // In the rack-interleaved ring only the hop from the last rack back to the
+    // first rack changes slot, so 1 hop in R still needs the spine.
+    for racks in [2, 4, 8] {
+        let s = Scenario { racks, ..base() };
+        let flat = simulate(&s, &Fixes::default());
+        let flat_rail = simulate(&s, &with(&[Fix::RailOptimized]));
+        assert!(close(flat_rail.spine_bytes, flat.spine_bytes / racks as f64, 1e-9), "racks {racks}");
+        assert!(flat_rail.step_s < flat.step_s, "racks {racks}");
+    }
 }
 
 #[test]

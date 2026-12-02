@@ -101,28 +101,95 @@ pub(super) fn all_reduce(topo: &Topology, s: &Scenario, f: &Fixes) -> Plan {
     let (r, g) = (s.racks, s.gpus_per_rack);
     let n = r * g;
     let m = s.gradient_bytes();
-    let routing = Routing::Ecmp { seed: s.ecmp_seed };
-    let _ = f;
+    let routing = if f.adaptive_routing { Routing::Spray } else { Routing::Ecmp { seed: s.ecmp_seed } };
+    // Compression shrinks what goes on the network; NVLink traffic stays as is.
+    let shrink = if f.compression { f.compression_ratio.max(1.0) } else { 1.0 };
 
     if r == 1 {
-        let bytes = 2.0 * (g as f64 - 1.0) / g as f64 * m;
-        let steps = 2 * (g - 1);
-        let phase = ring_in_racks(topo, "All-reduce inside the rack (NVLink)", bytes, steps);
+        let bytes = ring_bytes(g, m);
+        let phase = ring_in_racks(topo, "All-reduce inside the rack (NVLink)", bytes, 2 * (g - 1));
         return Plan { phases: vec![phase], compression_skipped_for_sharp: false };
     }
 
-    // A ring that ignores racks: ranks were handed out round-robin across racks,
-    // so every hop goes from one rack to the next.
-    let order: Vec<Gpu> = (0..n).map(|k| (k % r, k / r)).collect();
-    let bytes = 2.0 * (n as f64 - 1.0) / n as f64 * m;
-    let mut loads = Loads::new(topo.links.len());
-    for (k, &src) in order.iter().enumerate() {
-        let dst = order[(k + 1) % n];
-        transfer(topo, &mut loads, src, dst, bytes, routing);
+    let everyone: Vec<Gpu> = (0..n).map(|k| (k % r, k / r)).collect();
+    match (f.hierarchical, f.sharp) {
+        (false, false) => {
+            // A ring that ignores racks: ranks were handed out round-robin across
+            // racks, so every hop goes from one rack to the next.
+            let mut loads = Loads::new(topo.links.len());
+            add_ring(topo, &mut loads, &everyone, ring_bytes(n, m) / shrink, routing);
+            let latency = 2.0 * (n as f64 - 1.0) * NETWORK_STEP_LATENCY_S;
+            let phase = Phase::finish("Ring all-reduce across all GPUs", PhaseKind::Network, loads, latency, topo);
+            Plan { phases: vec![phase], compression_skipped_for_sharp: false }
+        }
+        (false, true) => {
+            let phase = sharp(topo, "Switches add up all gradients (SHARP)", &[everyone], m);
+            Plan { phases: vec![phase], compression_skipped_for_sharp: f.compression }
+        }
+        (true, sharp_on) => {
+            // 1) reduce-scatter in each rack: GPU in slot k ends up owning slice k.
+            // 2) GPUs in the same slot of every rack all-reduce their slice.
+            // 3) all-gather in each rack.
+            let in_rack = (g as f64 - 1.0) / g as f64 * m;
+            let slice = m / g as f64;
+            let first = ring_in_racks(topo, "Reduce-scatter inside each rack (NVLink)", in_rack, g - 1);
+            let last = ring_in_racks(topo, "All-gather inside each rack (NVLink)", in_rack, g - 1);
+            let same_slot: Vec<Vec<Gpu>> = (0..g).map(|slot| (0..r).map(|rack| (rack, slot)).collect()).collect();
+            let middle = if sharp_on {
+                sharp(topo, "Switches add up each slice across racks (SHARP)", &same_slot, slice)
+            } else {
+                let mut loads = Loads::new(topo.links.len());
+                for ring in &same_slot {
+                    add_ring(topo, &mut loads, ring, ring_bytes(r, slice) / shrink, routing);
+                }
+                let latency = 2.0 * (r as f64 - 1.0) * NETWORK_STEP_LATENCY_S;
+                Phase::finish("All-reduce each slice across racks", PhaseKind::Network, loads, latency, topo)
+            };
+            Plan {
+                phases: vec![first, middle, last],
+                compression_skipped_for_sharp: sharp_on && f.compression,
+            }
+        }
     }
-    let latency = 2.0 * (n as f64 - 1.0) * NETWORK_STEP_LATENCY_S;
-    let phase = Phase::finish("Ring all-reduce across all GPUs", PhaseKind::Network, loads, latency, topo);
-    Plan { phases: vec![phase], compression_skipped_for_sharp: false }
+}
+
+/// Bytes each member of a ring all-reduce over `members` GPUs sends: 2(N-1)/N of the data.
+fn ring_bytes(members: usize, data: f64) -> f64 {
+    2.0 * (members as f64 - 1.0) / members as f64 * data
+}
+
+/// Each GPU in `ring` sends `bytes` to the next one, the last back to the first.
+fn add_ring(topo: &Topology, loads: &mut Loads, ring: &[Gpu], bytes: f64, routing: Routing) {
+    for (k, &src) in ring.iter().enumerate() {
+        transfer(topo, loads, src, ring[(k + 1) % ring.len()], bytes, routing);
+    }
+}
+
+/// In-network reduction: every member sends `data` to its leaf switch once and
+/// gets the sum back once. A leaf adds up its own members, so for a group that
+/// spans several leaves it sends one combined stream up (spread over all
+/// spines) and receives one back. A group inside one leaf never reaches the spine.
+fn sharp(topo: &Topology, name: &str, groups: &[Vec<Gpu>], data: f64) -> Phase {
+    let mut loads = Loads::new(topo.links.len());
+    for group in groups {
+        let mut leaves: Vec<usize> = group.iter().map(|&(rack, slot)| topo.leaf_of(rack, slot)).collect();
+        leaves.sort_unstable();
+        leaves.dedup();
+        for &(rack, slot) in group {
+            loads.add(topo.nic(rack, slot), Dir::Up, data);
+            loads.add(topo.nic(rack, slot), Dir::Down, data);
+        }
+        if leaves.len() > 1 {
+            let share = data / topo.spines as f64;
+            for &leaf in &leaves {
+                for spine in 0..topo.spines {
+                    loads.add(topo.uplink(leaf, spine), Dir::Up, share);
+                    loads.add(topo.uplink(leaf, spine), Dir::Down, share);
+                }
+            }
+        }
+    }
+    Phase::finish(name, PhaseKind::InNetwork, loads, SHARP_LATENCY_S, topo)
 }
 
 /// Every rack runs a ring over its own NVLink; each GPU sends `bytes` to its neighbour.
