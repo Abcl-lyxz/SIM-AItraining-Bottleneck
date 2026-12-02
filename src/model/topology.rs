@@ -175,7 +175,7 @@ impl Topology {
         }
     }
 
-    /// A plain-English name for one direction of a link, e.g. "Rack 0 switch → Spine 1".
+    /// A plain-English name for one direction of a link, e.g. "Rack 0 switch to Spine 1".
     pub fn link_name(&self, link: usize, dir: Dir) -> String {
         let l = &self.links[link];
         let (from, to) = match dir {
@@ -188,10 +188,10 @@ impl Topology {
                 Dir::Down => format!("NVLink into {}", self.node_name(to)),
             },
             LinkKind::Nic => match dir {
-                Dir::Up => format!("NIC of {} → {}", self.node_name(from), self.node_name(to)),
-                Dir::Down => format!("{} → NIC of {}", self.node_name(from), self.node_name(to)),
+                Dir::Up => format!("NIC of {} to {}", self.node_name(from), self.node_name(to)),
+                Dir::Down => format!("{} to NIC of {}", self.node_name(from), self.node_name(to)),
             },
-            LinkKind::Uplink => format!("{} → {}", self.node_name(from), self.node_name(to)),
+            LinkKind::Uplink => format!("{} to {}", self.node_name(from), self.node_name(to)),
         }
     }
 }
