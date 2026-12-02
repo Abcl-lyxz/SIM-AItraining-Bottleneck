@@ -94,9 +94,11 @@ impl eframe::App for LabApp {
         let dt = ui.input(|i| f64::from(i.stable_dt)).min(0.1);
         self.advance(dt);
 
+        // A tiled or small window gets a narrower control panel.
+        let narrow = ui.available_width() < 1300.0;
         egui::Panel::left("controls")
             .resizable(false)
-            .exact_size(360.0)
+            .exact_size(if narrow { 310.0 } else { 360.0 })
             .frame(Frame::new().fill(theme::PANEL).inner_margin(Margin::symmetric(14, 10)))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {

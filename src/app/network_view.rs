@@ -191,7 +191,10 @@ pub fn show(ui: &mut egui::Ui, report: &StepReport, moment: &Moment, anim: f64, 
 
     let topo = &report.topology;
     let header_h = 54.0;
-    let legend_h = 30.0;
+    let (legend_items, legend_rows_h) = legend_layout(&painter, pos2(full.left() + 18.0, 0.0), full.width() - 36.0);
+    let legend_h = legend_rows_h + 10.0;
+    let legend_top = full.bottom() - legend_h + 5.0;
+    let legend_items: Vec<_> = legend_items.into_iter().map(|(p, s, l)| (p + vec2(0.0, legend_top), s, l)).collect();
     let area = Rect::from_min_max(
         pos2(full.left() + 16.0, full.top() + header_h),
         pos2(full.right() - 16.0, full.bottom() - legend_h),
@@ -294,7 +297,7 @@ pub fn show(ui: &mut egui::Ui, report: &StepReport, moment: &Moment, anim: f64, 
         callout(&painter, area, a.lerp(b, 0.5), &topo.link_name(bn.link, bn.dir));
     }
 
-    legend(&painter, full, legend_h);
+    legend(&painter, &legend_items);
 
     if let Some((idx, _)) = hovered {
         response.on_hover_ui_at_pointer(|ui| link_tooltip(ui, report, idx, moment));
@@ -375,31 +378,69 @@ fn callout(painter: &Painter, area: Rect, at: Pos2, name: &str) {
     painter.galley(rect.left_top() + vec2(8.0, 7.0 + title_h), body, theme::INK);
 }
 
-fn legend(painter: &Painter, full: Rect, h: f32) {
-    let y = full.bottom() - h / 2.0;
-    let mut x = full.left() + 18.0;
+#[derive(Clone, Copy)]
+enum Swatch {
+    Line(Color32),
+    GpuComputing,
+    GpuWaiting,
+}
+
+/// One legend entry placed on the canvas: where, its swatch, its words.
+type LegendItem = (Pos2, Option<Swatch>, &'static str);
+
+const LEGEND_ROW_H: f32 = 20.0;
+const LEGEND_SWATCH_W: f32 = 28.0;
+const LEGEND_GAP: f32 = 16.0;
+
+fn legend_items() -> Vec<(Option<Swatch>, &'static str)> {
+    let mut items = vec![(None, "Link colour:")];
+    items.extend(theme::LOAD_BANDS.iter().map(|&(share, label)| (Some(Swatch::Line(theme::load_color(share))), label)));
+    items.push((Some(Swatch::Line(theme::NVBLUE)), "NVLink in use"));
+    items.push((Some(Swatch::GpuComputing), "GPU computing"));
+    items.push((Some(Swatch::GpuWaiting), "GPU waiting"));
+    items
+}
+
+/// Lays the legend out in as many rows as `width` needs: (position, item) pairs and the height used.
+fn legend_layout(painter: &Painter, left_top: Pos2, width: f32) -> (Vec<LegendItem>, f32) {
     let font = FontId::proportional(12.0);
-    painter.text(pos2(x, y), Align2::LEFT_CENTER, "Link colour:", font.clone(), theme::MUTED);
-    x += 80.0;
-    for (share, label) in theme::LOAD_BANDS {
-        painter.line_segment([pos2(x, y), pos2(x + 22.0, y)], Stroke::new(3.0, theme::load_color(share)));
-        x += 28.0;
-        let g = painter.layout_no_wrap(label.to_owned(), font.clone(), theme::MUTED);
-        let w = g.size().x;
-        painter.galley(pos2(x, y - g.size().y / 2.0), g, theme::MUTED);
-        x += w + 16.0;
+    let mut placed = Vec::new();
+    let mut x = left_top.x;
+    let mut row = 0;
+    for (swatch, label) in legend_items() {
+        let text_w = painter.layout_no_wrap(label.to_owned(), font.clone(), theme::MUTED).size().x;
+        let w = text_w + if swatch.is_some() { LEGEND_SWATCH_W } else { 6.0 };
+        if x + w > left_top.x + width && x > left_top.x {
+            row += 1;
+            x = left_top.x;
+        }
+        placed.push((pos2(x, left_top.y + (row as f32 + 0.5) * LEGEND_ROW_H), swatch, label));
+        x += w + LEGEND_GAP;
     }
-    painter.line_segment([pos2(x, y), pos2(x + 22.0, y)], Stroke::new(3.0, theme::NVBLUE));
-    x += 28.0;
-    painter.text(pos2(x, y), Align2::LEFT_CENTER, "NVLink in use", font.clone(), theme::MUTED);
-    x += 100.0;
-    let gpu = Rect::from_center_size(pos2(x + 6.0, y), Vec2::splat(11.0));
-    painter.rect_filled(gpu, CornerRadius::same(2), theme::TEAL);
-    painter.text(pos2(x + 16.0, y), Align2::LEFT_CENTER, "GPU computing", font.clone(), theme::MUTED);
-    x += 116.0;
-    let gpu = Rect::from_center_size(pos2(x + 6.0, y), Vec2::splat(11.0));
-    painter.rect_stroke(gpu, CornerRadius::same(2), Stroke::new(1.5, theme::CORAL), StrokeKind::Inside);
-    painter.text(pos2(x + 16.0, y), Align2::LEFT_CENTER, "GPU waiting", font, theme::MUTED);
+    (placed, (row + 1) as f32 * LEGEND_ROW_H)
+}
+
+fn legend(painter: &Painter, placed: &[LegendItem]) {
+    let font = FontId::proportional(12.0);
+    for &(at, swatch, label) in placed {
+        let text_x = match swatch {
+            None => at.x,
+            Some(Swatch::Line(color)) => {
+                painter.line_segment([at, at + vec2(22.0, 0.0)], Stroke::new(3.0, color));
+                at.x + LEGEND_SWATCH_W
+            }
+            Some(Swatch::GpuComputing) => {
+                painter.rect_filled(Rect::from_center_size(at + vec2(6.0, 0.0), Vec2::splat(11.0)), CornerRadius::same(2), theme::TEAL);
+                at.x + 18.0
+            }
+            Some(Swatch::GpuWaiting) => {
+                let gpu = Rect::from_center_size(at + vec2(6.0, 0.0), Vec2::splat(11.0));
+                painter.rect_stroke(gpu, CornerRadius::same(2), Stroke::new(1.5, theme::CORAL), StrokeKind::Inside);
+                at.x + 18.0
+            }
+        };
+        painter.text(pos2(text_x, at.y), Align2::LEFT_CENTER, label, font.clone(), theme::MUTED);
+    }
 }
 
 fn link_tooltip(ui: &mut egui::Ui, report: &StepReport, link: usize, moment: &Moment) {

@@ -11,18 +11,21 @@ fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| "screenshots".to_owned());
     std::fs::create_dir_all(&out).expect("cannot create the output folder");
 
-    let shots: [(&str, Scenario, Fixes, f64); 6] = [
+    let shots: [(&str, Scenario, Fixes, f64); 7] = [
         ("1-baseline-sync", Scenario::default(), Fixes::default(), 0.6),
         ("2-baseline-compute", Scenario::default(), Fixes::default(), 0.03),
         ("3-topology-aware", Scenario::default(), Fixes::only(Fix::Hierarchical), 0.75),
         ("4-rail-sharp", Scenario::default(), with(&[Fix::Hierarchical, Fix::Sharp, Fix::RailOptimized]), 0.97),
         ("5-all-fixes", Scenario::default(), Fixes::all(), 0.5),
         ("6-eight-racks", Scenario { racks: 8, gpus_per_rack: 16, ..Scenario::default() }, Fixes::default(), 0.6),
+        ("7-narrow-window", Scenario::default(), Fixes::only(Fix::Hierarchical), 0.75),
     ];
 
     for (name, scenario, fixes, playhead) in shots {
+        // A tiling window manager may give the app half a screen.
+        let size = if name.contains("narrow") { [949.0, 1002.0] } else { [1480.0, 940.0] };
         let mut harness = Harness::builder()
-            .with_size([1480.0, 940.0])
+            .with_size(size)
             .build_eframe(|cc| {
                 let mut app = LabApp::new(cc);
                 app.scenario = scenario;

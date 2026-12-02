@@ -9,39 +9,72 @@ use super::theme;
 use crate::model::{Lane, PhaseKind, SegmentKind, StepReport};
 
 /// Shows the panel. Returns a new playhead position (0..1) when the user clicks the timeline.
+/// Below this width the panel stacks into one column (a tiled or small window).
+const TWO_COLUMNS_MIN_WIDTH: f32 = 980.0;
+
+/// Shows the panel. Returns a new playhead position (0..1) when the user clicks the timeline.
 pub fn show(ui: &mut egui::Ui, r: &Reports, playhead: f64) -> Option<f64> {
-    let mut seek = None;
-    ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
-        metrics(left, r);
-        left.add_space(8.0);
-        seek = timeline(left, r, playhead);
-        left.add_space(6.0);
-        why(left, &r.current);
-        each_fix_alone(right, r);
-    });
+    let total = ui.available_width();
+    if total >= TWO_COLUMNS_MIN_WIDTH {
+        let gap = 24.0;
+        let left_w = ((total - gap) * 0.62).floor();
+        let right_w = total - gap - left_w;
+        ui.horizontal_top(|ui| {
+            let seek = ui
+                .vertical(|ui| {
+                    ui.set_width(left_w);
+                    main_column(ui, r, playhead)
+                })
+                .inner;
+            ui.add_space(gap);
+            ui.vertical(|ui| {
+                ui.set_width(right_w);
+                each_fix_alone(ui, r);
+            });
+            seek
+        })
+        .inner
+    } else {
+        let seek = main_column(ui, r, playhead);
+        egui::CollapsingHeader::new(RichText::new("Each fix on its own").strong())
+            .id_salt("each fix alone")
+            .show(ui, |ui| each_fix_alone(ui, r));
+        seek
+    }
+}
+
+fn main_column(ui: &mut egui::Ui, r: &Reports, playhead: f64) -> Option<f64> {
+    metrics(ui, r);
+    ui.add_space(8.0);
+    let seek = timeline(ui, r, playhead);
+    ui.add_space(6.0);
+    why(ui, &r.current);
     seek
 }
 
 fn metrics(ui: &mut egui::Ui, r: &Reports) {
     let (b, c) = (&r.baseline, &r.current);
     let gpus = c.scenario.gpus() as f64;
-    ui.columns_const(|cols: &mut [egui::Ui; 4]| {
-        let change = if c.fixes.count_on() == 0 {
-            "turn on a fix to compare".to_owned()
-        } else {
-            copy::speedup(b.step_s, c.step_s)
-        };
-        metric(&mut cols[0], &copy::STEP_TIME, copy::duration(c.step_s), copy::duration(b.step_s), Some(change));
-        metric(&mut cols[1], &copy::GPU_BUSY, copy::percent(c.gpu_busy), copy::percent(b.gpu_busy), None);
-        metric(
-            &mut cols[2],
-            &copy::USEFUL_GPUS,
-            format!("{:.1} of {gpus:.0}", c.effective_gpus),
-            format!("{:.1}", b.effective_gpus),
-            None,
-        );
-        metric(&mut cols[3], &copy::SPINE_TRAFFIC, copy::bytes(c.spine_bytes), copy::bytes(b.spine_bytes), None);
-    });
+    let change = if c.fixes.count_on() == 0 {
+        "turn on a fix to compare".to_owned()
+    } else {
+        copy::speedup(b.step_s, c.step_s)
+    };
+    let cells = [
+        (&copy::STEP_TIME, copy::duration(c.step_s), copy::duration(b.step_s), Some(change)),
+        (&copy::GPU_BUSY, copy::percent(c.gpu_busy), copy::percent(b.gpu_busy), None),
+        (&copy::USEFUL_GPUS, format!("{:.1} of {gpus:.0}", c.effective_gpus), format!("{:.1}", b.effective_gpus), None),
+        (&copy::SPINE_TRAFFIC, copy::bytes(c.spine_bytes), copy::bytes(b.spine_bytes), None),
+    ];
+    // Four in a row when each gets at least 130 px, otherwise two rows of two.
+    let per_row = if ui.available_width() >= 4.0 * 130.0 { 4 } else { 2 };
+    for row in cells.chunks(per_row) {
+        ui.columns(per_row, |cols| {
+            for (col, (text, now, baseline, change)) in cols.iter_mut().zip(row) {
+                metric(col, text, now.clone(), baseline.clone(), change.clone());
+            }
+        });
+    }
 }
 
 fn metric(ui: &mut egui::Ui, text: &MetricText, now: String, baseline: String, change: Option<String>) {
@@ -81,7 +114,7 @@ fn segment_label(report: &StepReport, kind: SegmentKind) -> &'static str {
 }
 
 fn timeline(ui: &mut egui::Ui, r: &Reports, playhead: f64) -> Option<f64> {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("One training step").strong());
         ui.label(RichText::new("top bar: what GPUs do; thin bar: what the network does. Click to jump.").small().color(theme::MUTED));
     });

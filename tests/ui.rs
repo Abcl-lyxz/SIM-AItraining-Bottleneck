@@ -99,7 +99,7 @@ fn the_racks_slider_answers_the_keyboard_and_resizes_the_cluster() {
 #[test]
 fn non_blocking_fix_locks_oversubscription_at_one_to_one_and_says_why() {
     let mut harness = app();
-    harness.get_by_label(fix_text(Fix::NonBlocking).title).click();
+    click_after_scrolling(&mut harness, fix_text(Fix::NonBlocking).title);
     harness.run_steps(2);
     harness.get_by_label("Set to 1:1 by the non-blocking fabric fix.");
     assert_eq!(harness.state_mut().reports().current.topology.oversubscription, 1.0);

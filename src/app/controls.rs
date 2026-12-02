@@ -44,17 +44,15 @@ pub fn show(app: &mut LabApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
 
     section(ui, "Playback");
-    ui.horizontal(|ui| {
-        let label = if app.playing { "Pause" } else { "Play" };
-        if ui.button(label).clicked() {
-            app.playing = !app.playing;
-        }
-        ui.add(
-            Slider::new(&mut app.seconds_per_step, 2.0..=12.0)
-                .text("seconds per step on screen")
-                .fixed_decimals(0),
-        );
-    });
+    let label = if app.playing { "Pause" } else { "Play" };
+    if ui.button(label).clicked() {
+        app.playing = !app.playing;
+    }
+    labeled_slider(
+        ui,
+        "Seconds per step on screen",
+        Slider::new(&mut app.seconds_per_step, 2.0..=12.0).suffix(" s").fixed_decimals(0),
+    );
     ui.label(
         RichText::new("Every step plays at the same slowed-down length, so you can follow it. The timeline below shows real durations.")
             .small()
@@ -72,13 +70,23 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).strong().size(16.0).color(theme::INK));
 }
 
+/// The label on its own line, then the slider filling the panel width, so long
+/// labels never push the panel wider than the window.
+fn labeled_slider(ui: &mut egui::Ui, label: &str, slider: Slider<'_>) {
+    let label = ui.label(label);
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = (ui.available_width() - 110.0).max(60.0);
+        ui.add(slider).labelled_by(label.id);
+    });
+}
+
 fn note(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).small().color(theme::MUTED));
 }
 
 fn cluster(s: &mut Scenario, non_blocking: bool, ui: &mut egui::Ui) {
-    ui.add(Slider::new(&mut s.racks, 1..=MAX_RACKS).text("Racks"));
-    ui.add(Slider::new(&mut s.gpus_per_rack, 2..=MAX_GPUS_PER_RACK).text("GPUs per rack"));
+    labeled_slider(ui, "Racks", Slider::new(&mut s.racks, 1..=MAX_RACKS));
+    labeled_slider(ui, "GPUs per rack", Slider::new(&mut s.gpus_per_rack, 2..=MAX_GPUS_PER_RACK));
 
     egui::ComboBox::from_label("GPU network card (NIC)")
         .selected_text(copy::gbps(s.nic_gbps))
@@ -116,29 +124,24 @@ fn cluster(s: &mut Scenario, non_blocking: bool, ui: &mut egui::Ui) {
         );
     }
 
-    ui.add(
-        Slider::new(&mut s.nvlink_gbytes, 100.0..=1800.0)
-            .text("NVLink per GPU")
-            .suffix(" GB/s")
-            .step_by(50.0),
+    labeled_slider(
+        ui,
+        "NVLink per GPU, each way",
+        Slider::new(&mut s.nvlink_gbytes, 100.0..=1800.0).suffix(" GB/s").step_by(50.0),
     );
 }
 
 fn job(s: &mut Scenario, ui: &mut egui::Ui) {
-    ui.add(
-        Slider::new(&mut s.model_params_b, 0.5..=175.0)
-            .logarithmic(true)
-            .text("Model size")
-            .suffix(" B params")
-            .fixed_decimals(1),
+    labeled_slider(
+        ui,
+        "Model size",
+        Slider::new(&mut s.model_params_b, 0.5..=175.0).logarithmic(true).suffix(" B params").fixed_decimals(1),
     );
     note(ui, format!("Gradients to sync every step: {} (BF16, 2 bytes per parameter).", copy::bytes(s.gradient_bytes())));
-    ui.add(
-        Slider::new(&mut s.compute_ms, 50.0..=3000.0)
-            .logarithmic(true)
-            .text("Compute per step")
-            .suffix(" ms")
-            .fixed_decimals(0),
+    labeled_slider(
+        ui,
+        "Compute per step",
+        Slider::new(&mut s.compute_ms, 50.0..=3000.0).logarithmic(true).suffix(" ms").fixed_decimals(0),
     );
     note(ui, "Forward + backward time of one GPU on its batch.");
 }

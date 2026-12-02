@@ -48,7 +48,6 @@ pub fn apply(ctx: &egui::Context) {
         ]
         .into();
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.slider_width = 150.0;
 
         let v = &mut style.visuals;
         v.panel_fill = PANEL;
