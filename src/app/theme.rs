@@ -10,6 +10,8 @@ pub const GROUND: Color32 = Color32::from_rgb(0x0F, 0x22, 0x36);
 pub const PANEL: Color32 = Color32::from_rgb(0x13, 0x2A, 0x41);
 pub const RAISED: Color32 = Color32::from_rgb(0x1A, 0x36, 0x52);
 pub const LINE: Color32 = Color32::from_rgb(0x2E, 0x50, 0x71);
+/// An idle link: 3.5:1 against the ground and 3.2:1 against panels (WCAG non-text contrast).
+pub const IDLE: Color32 = Color32::from_rgb(0x54, 0x79, 0x9E);
 pub const INK: Color32 = Color32::from_rgb(0xDC, 0xE6, 0xF0);
 pub const MUTED: Color32 = Color32::from_rgb(0x9C, 0xB2, 0xC7);
 
@@ -23,7 +25,7 @@ pub const NVBLUE: Color32 = Color32::from_rgb(0x86, 0xAC, 0xE6);
 /// A link's colour for how busy it is during the current phase (0..=1).
 pub fn load_color(busy_share: f64) -> Color32 {
     match busy_share {
-        s if s < 0.01 => LINE,
+        s if s < 0.01 => IDLE,
         s if s < 0.5 => TEAL,
         s if s < 0.9 => AMBER,
         _ => CORAL,

@@ -1,0 +1,78 @@
+# Rack Network Bottleneck Lab
+
+A desktop simulator, written in Rust with egui, of why GPUs sit idle in
+data-parallel AI training when gradients have to cross the network between
+racks, and of seven ways to fix it.
+
+```sh
+cargo run --release
+```
+
+## What you see
+
+- **Left:** the cluster (racks, GPUs per rack, NIC speed, uplink
+  oversubscription, NVLink speed), the training job (model size, compute time
+  per step), and the seven fixes. Each fix has a one-line summary and a
+  "How it works" note.
+- **Middle:** the cluster as it runs one training step in slow motion. GPUs are
+  teal while computing and outlined in coral while waiting. Links are coloured
+  by how busy they are right now, with dots flowing along the ones carrying
+  data. The link that sets the pace is called out as the **Bottleneck**. Hover a
+  link to see its speed, how busy it is and how many flows share it.
+- **Bottom:** step time, GPU busy, useful GPUs and spine traffic, each against
+  the baseline; the step timeline (click it to jump); a sentence on what limits
+  your setup; and how much each fix helps on its own.
+
+## The fixes
+
+| Fix | What changes in the model |
+|---|---|
+| Topology-aware all-reduce | Reduce-scatter over NVLink in each rack, all-reduce one slice per GPU across racks, all-gather over NVLink. Only 1/G of the data crosses racks. |
+| Overlap sync with backward | Gradients go out in 8 buckets while backward runs; the step ends when the last bucket is synced. |
+| Gradient compression | Network bytes shrink 2× (8-bit) or 4× (4-bit); compute grows 4% for encoding. |
+| Non-blocking fabric (1:1) | Leaf switches get as much uplink as their GPUs have NIC bandwidth, with more spine switches. |
+| Adaptive routing | Every flow is spread over all spines instead of ECMP hashing it onto one. |
+| In-network reduction (SHARP) | Each GPU sends its data to the switch once and gets the sum back once; each leaf sends one combined stream to the spine. |
+| Rail-optimized wiring | GPU k of every rack plugs into rail switch k, so same-slot traffic never reaches the spine. |
+
+## How the model works
+
+One step = forward + backward compute, then the gradient all-reduce. The
+all-reduce is a list of phases; each phase is a set of GPU-to-GPU transfers
+routed over the topology. **A phase lasts as long as its busiest link needs to
+move its bytes**, plus a small latency per algorithm step (2 µs on NVLink, 6 µs
+over the network, 10 µs for a SHARP reduction).
+
+Simplifications to keep in mind:
+
+- Each rack is one NVLink domain, and every GPU has its own NIC to a leaf switch.
+- The baseline is a topology-unaware ring: ranks placed round-robin across
+  racks, so every ring hop crosses racks. NCCL normally avoids this when it can
+  see the topology; that is what the first fix shows.
+- Flow-level, not packet-level: no congestion control, queueing or packet loss.
+  ECMP is a deterministic hash per flow; "Re-roll ECMP hash" draws another one.
+- Gradients are BF16 (2 bytes per parameter). Compute time is a knob of its own
+  and does not change with model size.
+- Compression is not applied to the SHARP step, because switches add
+  full-precision numbers.
+
+## Code
+
+- `src/model/`: the simulation (topology, all-reduce phases, step timeline). No
+  UI code.
+- `src/app/`: the egui app: `controls.rs` (left panel), `network_view.rs`
+  (cluster drawing), `step_view.rs` (bottom panel), `copy.rs` (all text),
+  `theme.rs` (colours).
+- `tests/model_behaviour.rs`: each fix moves its metric the way the real
+  technique does.
+- `tests/ui.rs`: the app driven through its widgets with egui_kittest.
+- `examples/screenshots.rs`: renders the app offscreen to PNGs:
+  `cargo run --example screenshots -- <folder>`.
+
+## Checks
+
+```sh
+cargo build --release
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
