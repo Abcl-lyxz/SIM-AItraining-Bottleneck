@@ -232,13 +232,6 @@ pub struct StepReport {
     pub compression_skipped_for_sharp: bool,
 }
 
-impl StepReport {
-    /// Seconds of the step during which the GPUs wait for the network.
-    pub fn exposed_comm_s(&self) -> f64 {
-        (self.step_s - self.compute_s).max(0.0)
-    }
-}
-
 /// Work out one training step of `scenario` with `fixes` applied.
 pub fn simulate(scenario: &Scenario, fixes: &Fixes) -> StepReport {
     let s = scenario.sanitized();

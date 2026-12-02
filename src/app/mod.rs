@@ -111,8 +111,7 @@ impl eframe::App for LabApp {
             .resizable(false)
             .frame(Frame::new().fill(theme::PANEL).inner_margin(Margin::symmetric(16, 10)))
             .show(ui, |ui| {
-                let views = step_view::Reports { baseline: &r.baseline, current: &r.current, alone: &r.alone, all: &r.all };
-                seek = step_view::show(ui, &views, self.playhead);
+                seek = step_view::show(ui, r, self.playhead);
             });
 
         egui::CentralPanel::no_frame().show(ui, |ui| {

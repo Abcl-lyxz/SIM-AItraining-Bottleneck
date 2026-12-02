@@ -4,32 +4,26 @@
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Painter, Rect, RichText, Sense, Stroke, pos2, vec2};
 
 use super::copy::{self, MetricText, fix_text};
+use super::Reports;
 use super::theme;
-use crate::model::{Fix, Lane, PhaseKind, SegmentKind, StepReport};
-
-pub struct Reports<'a> {
-    pub baseline: &'a StepReport,
-    pub current: &'a StepReport,
-    pub alone: &'a [(Fix, StepReport)],
-    pub all: &'a StepReport,
-}
+use crate::model::{Lane, PhaseKind, SegmentKind, StepReport};
 
 /// Shows the panel. Returns a new playhead position (0..1) when the user clicks the timeline.
-pub fn show(ui: &mut egui::Ui, r: &Reports<'_>, playhead: f64) -> Option<f64> {
+pub fn show(ui: &mut egui::Ui, r: &Reports, playhead: f64) -> Option<f64> {
     let mut seek = None;
     ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
         metrics(left, r);
         left.add_space(8.0);
         seek = timeline(left, r, playhead);
         left.add_space(6.0);
-        why(left, r.current);
+        why(left, &r.current);
         each_fix_alone(right, r);
     });
     seek
 }
 
-fn metrics(ui: &mut egui::Ui, r: &Reports<'_>) {
-    let (b, c) = (r.baseline, r.current);
+fn metrics(ui: &mut egui::Ui, r: &Reports) {
+    let (b, c) = (&r.baseline, &r.current);
     let gpus = c.scenario.gpus() as f64;
     ui.columns_const(|cols: &mut [egui::Ui; 4]| {
         let change = if c.fixes.count_on() == 0 {
@@ -86,7 +80,7 @@ fn segment_label(report: &StepReport, kind: SegmentKind) -> &'static str {
     }
 }
 
-fn timeline(ui: &mut egui::Ui, r: &Reports<'_>, playhead: f64) -> Option<f64> {
+fn timeline(ui: &mut egui::Ui, r: &Reports, playhead: f64) -> Option<f64> {
     ui.horizontal(|ui| {
         ui.label(RichText::new("One training step").strong());
         ui.label(RichText::new("top bar: what GPUs do; thin bar: what the network does. Click to jump.").small().color(theme::MUTED));
@@ -102,7 +96,7 @@ fn timeline(ui: &mut egui::Ui, r: &Reports<'_>, playhead: f64) -> Option<f64> {
     let span = r.baseline.step_s.max(r.current.step_s);
     let to_x = |t: f64| x0 + (x1 - x0) * (t / span) as f32;
 
-    let rows = [("Baseline", r.baseline, rect.top()), ("Your setup", r.current, rect.top() + row_h + 6.0)];
+    let rows = [("Baseline", &r.baseline, rect.top()), ("Your setup", &r.current, rect.top() + row_h + 6.0)];
     for (label, report, top) in rows {
         painter.text(pos2(rect.left(), top + 11.0), Align2::LEFT_CENTER, label, FontId::proportional(13.0), theme::INK);
         for seg in &report.segments {
@@ -220,7 +214,7 @@ fn why(ui: &mut egui::Ui, current: &StepReport) {
     ui.label(copy::why(current));
 }
 
-fn each_fix_alone(ui: &mut egui::Ui, r: &Reports<'_>) {
+fn each_fix_alone(ui: &mut egui::Ui, r: &Reports) {
     ui.label(RichText::new("Each fix on its own").strong());
     ui.label(
         RichText::new(format!("How much faster a step gets with only that fix on, vs the baseline {}.", copy::duration(r.baseline.step_s)))
