@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rack Network Bottleneck Lab</title>
   <meta name="description" content="Simulator of the inter-rack network bottleneck in data-parallel AI training, and seven ways to fix it.">
-  <!-- trunk builds the Rust app to WebAssembly and links it here. -->
-  <link data-trunk rel="rust" data-bin="rack_net_lab">
+  <!-- trunk builds the Rust app to WebAssembly and links it here. wasm-opt is off:
+       the version trunk downloads rejects the bulk-memory instructions Rust now emits. -->
+  <link data-trunk rel="rust" data-bin="rack_net_lab" data-wasm-opt="0">
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0F2236; }
     html { touch-action: manipulation; }
