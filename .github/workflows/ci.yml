@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        # mesa-vulkan-drivers gives wgpu a software GPU for the offscreen UI tests.
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

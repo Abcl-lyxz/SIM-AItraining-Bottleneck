@@ -2,9 +2,18 @@
 name = "rack_net_lab"
 version = "0.1.0"
 edition = "2024"
+description = "Desktop simulator of the inter-rack network bottleneck in data-parallel AI training, and seven ways to fix it"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Abcl-lyxz/SIM-AItraining-Bottleneck"
+readme = "README.md"
+publish = false
 
 [dependencies]
 eframe = "0.38"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
+
+[profile.release]
+# Smaller downloads: leave debug symbols out of release binaries.
+strip = true

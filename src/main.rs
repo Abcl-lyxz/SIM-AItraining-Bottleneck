@@ -1,5 +1,8 @@
 //! Opens the Rack Network Bottleneck Lab window.
 
+// On Windows, release builds open only the app window, without a console window behind it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use eframe::egui;
 use rack_net_lab::app::{LabApp, copy};
 
