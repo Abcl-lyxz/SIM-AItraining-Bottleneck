@@ -4,6 +4,21 @@ A desktop simulator, written in Rust with egui, of why GPUs sit idle in
 data-parallel AI training when gradients have to cross the network between
 racks, and of seven ways to fix it.
 
+## Download
+
+Ready-to-run builds for Linux and Windows (x86_64) are on the
+[Releases page](https://github.com/Abcl-lyxz/SIM-AItraining-Bottleneck/releases/latest).
+
+- **Linux:** extract the `.tar.gz` and run `./rack_net_lab`. Needs a desktop
+  session (Wayland or X11) with OpenGL.
+- **Windows:** extract the `.zip` and run `rack_net_lab.exe`. The program is not
+  code-signed, so SmartScreen may ask you to confirm ("More info", then
+  "Run anyway").
+
+## Build from source
+
+With [Rust](https://rustup.rs) installed:
+
 ```sh
 cargo run --release
 ```
@@ -76,3 +91,12 @@ cargo build --release
 cargo test
 cargo clippy --all-targets -- -D warnings
 ```
+
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`, which tests
+and builds on Linux and Windows and publishes the downloads as a GitHub release.
+
+## Licence
+
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at
+your option.
+

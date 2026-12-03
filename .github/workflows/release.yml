@@ -1,0 +1,82 @@
+name: Release
+
+# Push a tag such as v0.1.0 to build Linux and Windows downloads and publish them as a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      matrix:
+        include:
+          # 22.04 links against an older glibc, so the binary runs on more Linux distributions.
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            archive: tar.gz
+          - os: windows-latest
+            name: windows-x86_64
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
+      - run: cargo test
+      - run: cargo build --release
+      - name: Package
+        run: |
+          dir="rack-net-lab-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir -p "dist/$dir"
+          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$dir/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp target/release/rack_net_lab.exe "dist/$dir/"
+            (cd dist && 7z a "$dir.zip" "$dir" > /dev/null)
+          else
+            cp target/release/rack_net_lab "dist/$dir/"
+            tar -C dist -czf "dist/$dir.tar.gz" "$dir"
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat > notes.md <<NOTES
+          Desktop simulator of the inter-rack network bottleneck in data-parallel AI training, and seven ways to fix it.
+
+          **Linux (x86_64):** download \`rack-net-lab-${GITHUB_REF_NAME}-linux-x86_64.tar.gz\`, extract it, and run \`./rack_net_lab\`. Needs a desktop session (Wayland or X11) with OpenGL.
+
+          **Windows (x86_64):** download \`rack-net-lab-${GITHUB_REF_NAME}-windows-x86_64.zip\`, extract it, and run \`rack_net_lab.exe\`. The program is not code-signed, so Windows SmartScreen may ask you to confirm with "More info" then "Run anyway".
+
+          \`SHA256SUMS.txt\` lists the checksums of both downloads.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Rack Network Bottleneck Lab $GITHUB_REF_NAME" --notes-file notes.md \
+            ./*.tar.gz ./*.zip SHA256SUMS.txt
