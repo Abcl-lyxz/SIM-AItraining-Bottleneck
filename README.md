@@ -1,8 +1,14 @@
 # Rack Network Bottleneck Lab
 
-A desktop simulator, written in Rust with egui, of why GPUs sit idle in
+A simulator, written in Rust with egui, of why GPUs sit idle in
 data-parallel AI training when gradients have to cross the network between
 racks, and of seven ways to fix it.
+
+## Try it in your browser
+
+**[abcl-lyxz.github.io/SIM-AItraining-Bottleneck](https://abcl-lyxz.github.io/SIM-AItraining-Bottleneck/)**:
+the same app compiled to WebAssembly, nothing to install. It needs a desktop or
+laptop browser with WebGL 2 or WebGPU, in a window at least about 950 pixels wide.
 
 ## Download
 
@@ -22,6 +28,16 @@ With [Rust](https://rustup.rs) installed:
 ```sh
 cargo run --release
 ```
+
+The web version is built with [trunk](https://trunkrs.dev):
+
+```sh
+rustup target add wasm32-unknown-unknown
+trunk serve --release     # then open http://127.0.0.1:8080
+```
+
+Every push to `main` rebuilds it and publishes it on GitHub Pages
+(`.github/workflows/pages.yml`).
 
 ## What you see
 
@@ -73,6 +89,8 @@ Simplifications to keep in mind:
 
 ## Code
 
+- `src/main.rs`: opens the app in a desktop window, or in the browser page
+  `index.html` when built for the web.
 - `src/model/`: the simulation (topology, all-reduce phases, step timeline). No
   UI code.
 - `src/app/`: the egui app: `controls.rs` (left panel), `network_view.rs`

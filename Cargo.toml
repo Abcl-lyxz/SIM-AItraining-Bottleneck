@@ -11,6 +11,10 @@ publish = false
 [dependencies]
 eframe = "0.38"
 
+# Only for the web version (see index.html).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
 
